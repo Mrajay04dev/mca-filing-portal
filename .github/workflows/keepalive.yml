@@ -3,6 +3,7 @@ name: Keep Render portal awake
 on:
   schedule:
     - cron: "*/5 * * * *"
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -10,9 +11,35 @@ permissions:
 
 jobs:
   ping:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Ping the portal health endpoint
         run: |
           curl -fsS --retry 3 --retry-delay 5 --max-time 90 https://mca-filing-portal.onrender.com/api/health
+
+  heartbeat:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Record a heartbeat commit on a non-deployed branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin keepalive-heartbeat >/dev/null 2>&1; then
+            git fetch origin keepalive-heartbeat
+            git checkout -B keepalive-heartbeat origin/keepalive-heartbeat
+          else
+            git checkout --orphan keepalive-heartbeat
+            git rm -rf .
+          fi
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+          git add heartbeat.txt
+          git commit -m "Keepalive heartbeat $(date -u +%Y-%m-%d)"
+          git push origin HEAD:keepalive-heartbeat
